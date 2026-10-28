@@ -26,7 +26,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   static const _titulos = [
     'Eventos programados',
-    'Panel de cobros',
+    'Partidos abiertos',
     'Lista de amigos',
     'Reportes',
   ];
@@ -68,9 +68,9 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             label: 'Eventos',
           ),
           NavigationDestination(
-            icon: Icon(Icons.payments_outlined),
-            selectedIcon: Icon(Icons.payments),
-            label: 'Cobros',
+            icon: Icon(Icons.event_available_outlined),
+            selectedIcon: Icon(Icons.event_available),
+            label: 'Abiertos',
           ),
           NavigationDestination(
             icon: Icon(Icons.people_outline),

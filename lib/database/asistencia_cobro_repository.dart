@@ -156,6 +156,9 @@ class AsistenciaCobroRepository {
     return (resultado.first['total'] as num).toDouble();
   }
 
+  /// Un jugador recién cuenta como "moroso" cuando el partido en el que
+  /// debe ya está cerrado — mientras está abierto todavía tiene chance de
+  /// pagar, así que no debe aparecer en reportes como deudor todavía.
   Future<List<Map<String, dynamic>>> obtenerMorosos() async {
     final db = await _db;
     return db.rawQuery(
@@ -171,11 +174,11 @@ class AsistenciaCobroRepository {
       JOIN Jugadores j ON j.id = ac.jugador_id
       JOIN Eventos_Fechas ef ON ef.id = ac.evento_id
       JOIN Ligas_Categorias lc ON lc.id = ef.liga_id
-      WHERE ac.estado = ? AND ac.eliminado_manualmente = 0
+      WHERE ac.estado = ? AND ac.eliminado_manualmente = 0 AND ef.estado = ?
       GROUP BY lc.id, lc.nombre, j.id, j.nombre
       ORDER BY lc.nombre ASC, deuda_total DESC
     ''',
-      [EstadoAsistencia.debe],
+      [EstadoAsistencia.debe, EstadoEventoFecha.finalizado],
     );
   }
 

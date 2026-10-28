@@ -22,10 +22,46 @@ import '../services/backend_api.dart';
 import '../providers/eventos_provider.dart';
 import '../providers/reportes_provider.dart';
 
-class EventoDetalleScreen extends ConsumerWidget {
+class EventoDetalleScreen extends ConsumerStatefulWidget {
   final int eventoId;
 
   const EventoDetalleScreen({super.key, required this.eventoId});
+
+  @override
+  ConsumerState<EventoDetalleScreen> createState() =>
+      _EventoDetalleScreenState();
+}
+
+class _EventoDetalleScreenState extends ConsumerState<EventoDetalleScreen>
+    with SingleTickerProviderStateMixin {
+  int get eventoId => widget.eventoId;
+
+  late final TabController _tabController;
+  // Qué tan "encogido" está el QR (0 = tamaño completo arriba de la lista,
+  // 1 = chiquito) — se actualiza con el scroll de la lista que esté activa.
+  double _factorEncogidoQr = 0;
+  int _indiceTabAnterior = 0;
+  static const double _umbralEncogerQr = 100.0;
+
+  @override
+  void initState() {
+    super.initState();
+    _tabController = TabController(length: 2, vsync: this);
+    // Al cambiar de pestaña (Pagaron/Faltan) cada lista arranca arriba de
+    // nuevo, así que el QR vuelve a su tamaño completo.
+    _tabController.addListener(() {
+      if (_tabController.index != _indiceTabAnterior) {
+        _indiceTabAnterior = _tabController.index;
+        setState(() => _factorEncogidoQr = 0);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    _tabController.dispose();
+    super.dispose();
+  }
 
   Future<void> _subirQr(BuildContext context, WidgetRef ref) async {
     final origen = await showModalBottomSheet<ImageSource>(
@@ -99,7 +135,56 @@ class EventoDetalleScreen extends ConsumerWidget {
     );
   }
 
-  Widget _tarjetaQr(BuildContext context, WidgetRef ref, String? qrPath) {
+  /// Menú que sale al tocar la imagen del QR — mostrarlo grande en
+  /// pantalla (para cobrar sin tener que abrir la app del banco) o
+  /// cambiarlo por uno nuevo.
+  Future<void> _mostrarMenuQr(
+    BuildContext context,
+    WidgetRef ref,
+    String qrPath,
+  ) async {
+    final opcion = await showModalBottomSheet<String>(
+      context: context,
+      builder: (context) => SafeArea(
+        child: Wrap(
+          children: [
+            ListTile(
+              leading: const Icon(Icons.fullscreen),
+              title: const Text('Mostrar en pantalla completa'),
+              onTap: () => Navigator.pop(context, 'completa'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.qr_code_2),
+              title: const Text('Cambiar QR'),
+              onTap: () => Navigator.pop(context, 'cambiar'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (!context.mounted) return;
+    if (opcion == 'completa') {
+      _verQrCompleto(context, qrPath);
+    } else if (opcion == 'cambiar') {
+      await _subirQr(context, ref);
+    }
+  }
+
+  /// [factorEncogido] va de 0 (tamaño completo) a 1 (chiquito) — se achica
+  /// a medida que el organizador scrollea la lista de abajo, y vuelve a su
+  /// tamaño completo cuando la lista vuelve al principio.
+  Widget _tarjetaQr(
+    BuildContext context,
+    WidgetRef ref,
+    String? qrPath,
+    double factorEncogido,
+  ) {
+    // Ahora sí se va hasta 0 — la imagen desaparece del todo al scrollear,
+    // no queda chiquita ocupando espacio.
+    final alturaImagen = 160 * (1 - factorEncogido);
+    final mostrarTextoCompleto = factorEncogido < 0.5;
+
     return Card(
       margin: const EdgeInsets.fromLTRB(12, 12, 12, 0),
       child: Padding(
@@ -110,17 +195,41 @@ class EventoDetalleScreen extends ConsumerWidget {
                 icon: const Icon(Icons.qr_code_2),
                 label: const Text('Subir QR de cobro'),
               )
-            : Column(
-                children: [
-                  GestureDetector(
-                    onTap: () => _verQrCompleto(context, qrPath),
-                    child: Image.file(File(qrPath), height: 160),
-                  ),
-                  TextButton(
-                    onPressed: () => _subirQr(context, ref),
-                    child: const Text('Cambiar QR'),
-                  ),
-                ],
+            : AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOut,
+                child: Column(
+                  children: [
+                    GestureDetector(
+                      onTap: () => _mostrarMenuQr(context, ref, qrPath),
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 200),
+                        curve: Curves.easeOut,
+                        height: alturaImagen,
+                        child: Image.file(File(qrPath), height: alturaImagen),
+                      ),
+                    ),
+                    if (mostrarTextoCompleto)
+                      TextButton(
+                        onPressed: () => _subirQr(context, ref),
+                        child: const Text('Cambiar QR'),
+                      )
+                    else
+                      TextButton.icon(
+                        onPressed: () => _mostrarMenuQr(context, ref, qrPath),
+                        icon: const Icon(Icons.qr_code_2, size: 16),
+                        label: const Text('QR', style: TextStyle(fontSize: 12)),
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                      ),
+                  ],
+                ),
               ),
       ),
     );
@@ -807,25 +916,122 @@ class EventoDetalleScreen extends ConsumerWidget {
     }
   }
 
-  Widget _dato(String etiqueta, double valor) {
+  Widget _dato(
+    String etiqueta,
+    double valor, {
+    double tamanoEtiqueta = 12,
+    double tamanoValor = 18,
+  }) {
     return Column(
       children: [
-        Text(etiqueta, style: const TextStyle(fontSize: 12)),
+        Text(etiqueta, style: TextStyle(fontSize: tamanoEtiqueta)),
         Text(
           valor.toStringAsFixed(0),
-          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          style: TextStyle(fontSize: tamanoValor, fontWeight: FontWeight.bold),
         ),
       ],
     );
   }
 
+  /// Lista de asistencias de una sola pestaña (pagaron o faltan) — misma
+  /// lógica de antes (swipe para borrar, checkbox para marcar pago), solo
+  /// que ahora recibe la sublista ya filtrada en vez de todas juntas.
+  Widget _listaAsistencias(
+    BuildContext context,
+    WidgetRef ref,
+    List<Map<String, dynamic>> lista,
+    bool cerrado,
+    double? cuotaPorPersona, {
+    required String mensajeVacio,
+  }) {
+    return RefreshIndicator(
+      onRefresh: () => _sincronizar(context, ref),
+      child: lista.isEmpty
+          ? ListView(
+              physics: const AlwaysScrollableScrollPhysics(),
+              children: [
+                const SizedBox(height: 160),
+                Center(child: Text(mensajeVacio)),
+              ],
+            )
+          : ListView.builder(
+              physics: const AlwaysScrollableScrollPhysics(),
+              padding: const EdgeInsets.only(bottom: 88),
+              itemCount: lista.length,
+              itemBuilder: (context, index) {
+                final fila = lista[index];
+                final pagado = fila['estado'] == EstadoAsistencia.pagado;
+                return Dismissible(
+                  key: ValueKey(fila['id']),
+                  direction: cerrado
+                      ? DismissDirection.none
+                      : DismissDirection.endToStart,
+                  background: Container(
+                    color: Colors.red,
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: const Icon(Icons.delete, color: Colors.white),
+                  ),
+                  confirmDismiss: (_) => _confirmarEliminarAsistencia(
+                    context,
+                    fila['nombre_jugador'] as String,
+                  ),
+                  onDismissed: (_) => ref
+                      .read(asistenciasProvider(eventoId).notifier)
+                      .eliminar(fila['id'] as int),
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 300),
+                    color: pagado
+                        ? Colors.green.withValues(alpha: 0.15)
+                        : Colors.transparent,
+                    child: CheckboxListTile(
+                      value: pagado,
+                      title: Text(fila['nombre_jugador'] as String),
+                      subtitle: Text(
+                        pagado
+                            ? '${fila['metodo_pago']} · ${fila['monto_pagado']}'
+                            : 'Debe',
+                      ),
+                      onChanged: cerrado
+                          ? null
+                          : (marcado) async {
+                              if (marcado == true) {
+                                await _mostrarDialogoPago(
+                                  context,
+                                  ref,
+                                  fila,
+                                  cuotaPorPersona: cuotaPorPersona,
+                                );
+                              } else {
+                                await ref
+                                    .read(
+                                      asistenciasProvider(eventoId).notifier,
+                                    )
+                                    .desmarcar(fila['id'] as int);
+                              }
+                            },
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final asistencias = ref.watch(asistenciasProvider(eventoId));
     final resumen = ref.watch(cajaChicaProvider(eventoId));
     final eventoAsync = ref.watch(eventoFechaProvider(eventoId));
     final cerrado = eventoAsync.value?.estado == EstadoEventoFecha.finalizado;
     final cuotaPorPersona = eventoAsync.value?.cuotaPorPersona;
+
+    final pagados = asistencias
+        .where((f) => f['estado'] == EstadoAsistencia.pagado)
+        .toList();
+    final faltan = asistencias
+        .where((f) => f['estado'] != EstadoAsistencia.pagado)
+        .toList();
 
     return Scaffold(
       appBar: AppBar(
@@ -937,30 +1143,54 @@ class EventoDetalleScreen extends ConsumerWidget {
               ),
             ),
           eventoAsync.when(
-            data: (evento) => _tarjetaQr(context, ref, evento?.qrImagenPath),
+            data: (evento) => _tarjetaQr(
+              context,
+              ref,
+              evento?.qrImagenPath,
+              _factorEncogidoQr,
+            ),
             loading: () => const SizedBox.shrink(),
             error: (_, _) => const SizedBox.shrink(),
           ),
           Card(
             margin: const EdgeInsets.all(12),
-            child: Padding(
-              padding: const EdgeInsets.all(16),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              // Se achica con el mismo scroll que el QR, pero mucho menos
+              // — solo el padding y el tamaño de letra, nunca desaparece.
+              padding: EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: 16 - 10 * _factorEncogidoQr,
+              ),
               child: Column(
                 children: [
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
-                      _dato('Recaudado', resumen.recaudado),
-                      _dato('Meta', resumen.meta),
+                      _dato(
+                        'Recaudado',
+                        resumen.recaudado,
+                        tamanoEtiqueta: 12 - 2 * _factorEncogidoQr,
+                        tamanoValor: 18 - 4 * _factorEncogidoQr,
+                      ),
+                      _dato(
+                        'Meta',
+                        resumen.meta,
+                        tamanoEtiqueta: 12 - 2 * _factorEncogidoQr,
+                        tamanoValor: 18 - 4 * _factorEncogidoQr,
+                      ),
                       _dato(
                         resumen.excedente > 0 ? 'Excedente' : 'Falta',
                         resumen.excedente > 0
                             ? resumen.excedente
                             : resumen.deficit,
+                        tamanoEtiqueta: 12 - 2 * _factorEncogidoQr,
+                        tamanoValor: 18 - 4 * _factorEncogidoQr,
                       ),
                     ],
                   ),
-                  if (cuotaPorPersona != null)
+                  if (cuotaPorPersona != null && _factorEncogidoQr < 0.7)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(
@@ -976,87 +1206,55 @@ class EventoDetalleScreen extends ConsumerWidget {
             ),
           ),
           Expanded(
-            child: RefreshIndicator(
-              onRefresh: () => _sincronizar(context, ref),
-              child: asistencias.isEmpty
-                  ? ListView(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      children: const [
-                        SizedBox(height: 160),
-                        Center(
-                          child: Text(
-                            'Nadie registrado todavía. Usa el botón + para agregar.',
-                          ),
+            child: Column(
+              children: [
+                TabBar(
+                  controller: _tabController,
+                  tabs: [
+                    Tab(text: 'Pagaron (${pagados.length})'),
+                    Tab(text: 'Faltan (${faltan.length})'),
+                  ],
+                ),
+                Expanded(
+                  // Un solo listener arriba de las dos listas: cualquiera
+                  // de las dos que se scrollee avisa acá, y con eso se
+                  // calcula cuánto se encoge el QR de arriba.
+                  child: NotificationListener<ScrollNotification>(
+                    onNotification: (notificacion) {
+                      final nuevoFactor =
+                          (notificacion.metrics.pixels / _umbralEncogerQr)
+                              .clamp(0.0, 1.0);
+                      if ((nuevoFactor - _factorEncogidoQr).abs() > 0.01) {
+                        setState(() => _factorEncogidoQr = nuevoFactor);
+                      }
+                      return false;
+                    },
+                    child: TabBarView(
+                      controller: _tabController,
+                      children: [
+                        _listaAsistencias(
+                          context,
+                          ref,
+                          pagados,
+                          cerrado,
+                          cuotaPorPersona,
+                          mensajeVacio: 'Nadie pagó todavía.',
+                        ),
+                        _listaAsistencias(
+                          context,
+                          ref,
+                          faltan,
+                          cerrado,
+                          cuotaPorPersona,
+                          mensajeVacio: asistencias.isEmpty
+                              ? 'Nadie registrado todavía. Usa el botón + para agregar.'
+                              : '¡Todos pagaron! 🎉',
                         ),
                       ],
-                    )
-                  : ListView.builder(
-                      physics: const AlwaysScrollableScrollPhysics(),
-                      padding: const EdgeInsets.only(bottom: 88),
-                      itemCount: asistencias.length,
-                      itemBuilder: (context, index) {
-                        final fila = asistencias[index];
-                        final pagado =
-                            fila['estado'] == EstadoAsistencia.pagado;
-                        return Dismissible(
-                          key: ValueKey(fila['id']),
-                          direction: cerrado
-                              ? DismissDirection.none
-                              : DismissDirection.endToStart,
-                          background: Container(
-                            color: Colors.red,
-                            alignment: Alignment.centerRight,
-                            padding: const EdgeInsets.symmetric(horizontal: 20),
-                            child: const Icon(
-                              Icons.delete,
-                              color: Colors.white,
-                            ),
-                          ),
-                          confirmDismiss: (_) => _confirmarEliminarAsistencia(
-                            context,
-                            fila['nombre_jugador'] as String,
-                          ),
-                          onDismissed: (_) => ref
-                              .read(asistenciasProvider(eventoId).notifier)
-                              .eliminar(fila['id'] as int),
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 300),
-                            color: pagado
-                                ? Colors.green.withValues(alpha: 0.15)
-                                : Colors.transparent,
-                            child: CheckboxListTile(
-                              value: pagado,
-                              title: Text(fila['nombre_jugador'] as String),
-                              subtitle: Text(
-                                pagado
-                                    ? '${fila['metodo_pago']} · ${fila['monto_pagado']}'
-                                    : 'Debe',
-                              ),
-                              onChanged: cerrado
-                                  ? null
-                                  : (marcado) async {
-                                      if (marcado == true) {
-                                        await _mostrarDialogoPago(
-                                          context,
-                                          ref,
-                                          fila,
-                                          cuotaPorPersona: cuotaPorPersona,
-                                        );
-                                      } else {
-                                        await ref
-                                            .read(
-                                              asistenciasProvider(
-                                                eventoId,
-                                              ).notifier,
-                                            )
-                                            .desmarcar(fila['id'] as int);
-                                      }
-                                    },
-                            ),
-                          ),
-                        );
-                      },
                     ),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
