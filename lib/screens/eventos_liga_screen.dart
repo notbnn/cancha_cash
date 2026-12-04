@@ -207,7 +207,12 @@ class EventosLigaScreen extends ConsumerWidget {
     }
   }
 
-  Future<void> _confirmarEliminarEvento(
+  /// Muestra el diálogo de confirmación y, si el usuario acepta, borra el
+  /// partido de una — todo acá adentro (no en un `onDismissed` aparte),
+  /// para que el swipe de [Dismissible] solo "pegue la vuelta" cuando el
+  /// borrado realmente falló (ej. ya tiene pagos registrados), en vez de
+  /// desaparecer visualmente y recién ahí tirar la excepción.
+  Future<bool> _confirmarEliminarEvento(
     BuildContext context,
     WidgetRef ref,
     EventoFecha evento,
@@ -233,15 +238,16 @@ class EventosLigaScreen extends ConsumerWidget {
       ),
     );
 
-    if (confirmar != true) return;
+    if (confirmar != true) return false;
 
     try {
       await ref
           .read(eventosPorLigaProvider(liga.id!).notifier)
           .eliminar(evento.id!);
+      return true;
     } catch (e) {
       if (context.mounted) {
-        showDialog(
+        await showDialog(
           context: context,
           builder: (context) => AlertDialog(
             title: const Text('No se puede borrar'),
@@ -255,6 +261,7 @@ class EventosLigaScreen extends ConsumerWidget {
           ),
         );
       }
+      return false;
     }
   }
 
@@ -282,29 +289,39 @@ class EventosLigaScreen extends ConsumerWidget {
                 final cuotaTexto = evento.cuotaPorPersona != null
                     ? ' · Cuota: ${evento.cuotaPorPersona!.toStringAsFixed(0)}'
                     : '';
-                return ListTile(
-                  title: Text(
-                    evento.titulo?.isNotEmpty == true
-                        ? evento.titulo!
-                        : '${evento.fechaExacta.day}/${evento.fechaExacta.month}/${evento.fechaExacta.year}',
+                return Dismissible(
+                  key: ValueKey(evento.id),
+                  direction: DismissDirection.endToStart,
+                  background: Container(
+                    color: Colors.red,
+                    alignment: Alignment.centerRight,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: const Icon(Icons.delete, color: Colors.white),
                   ),
-                  subtitle: Text(
-                    '${evento.fechaExacta.day}/${evento.fechaExacta.month}/${evento.fechaExacta.year} · $horaTexto · Meta: ${evento.metaRecaudacion.toStringAsFixed(0)}$cuotaTexto · ${evento.estado}',
-                  ),
-                  trailing: evento.estado == EstadoEventoFecha.finalizado
-                      ? const Icon(Icons.check_circle, color: Colors.green)
-                      : const Icon(Icons.pending_outlined),
-                  onLongPress: () =>
+                  confirmDismiss: (_) =>
                       _confirmarEliminarEvento(context, ref, evento),
-                  onTap: () {
-                    Navigator.push(
-                      context,
-                      MaterialPageRoute(
-                        builder: (context) =>
-                            EventoDetalleScreen(eventoId: evento.id!),
-                      ),
-                    );
-                  },
+                  child: ListTile(
+                    title: Text(
+                      evento.titulo?.isNotEmpty == true
+                          ? evento.titulo!
+                          : '${evento.fechaExacta.day}/${evento.fechaExacta.month}/${evento.fechaExacta.year}',
+                    ),
+                    subtitle: Text(
+                      '${evento.fechaExacta.day}/${evento.fechaExacta.month}/${evento.fechaExacta.year} · $horaTexto · Meta: ${evento.metaRecaudacion.toStringAsFixed(0)}$cuotaTexto · ${evento.estado}',
+                    ),
+                    trailing: evento.estado == EstadoEventoFecha.finalizado
+                        ? const Icon(Icons.check_circle, color: Colors.green)
+                        : const Icon(Icons.pending_outlined),
+                    onTap: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (context) =>
+                              EventoDetalleScreen(eventoId: evento.id!),
+                        ),
+                      );
+                    },
+                  ),
                 );
               },
             ),

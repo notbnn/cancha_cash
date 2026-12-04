@@ -45,6 +45,24 @@ class AsistenciaCobroRepository {
     return filas.first['uuid'] as String?;
   }
 
+  /// Dado el uuid de una confirmación ya sincronizada, el jugador_id que
+  /// quedó asociado — lo usa el sync (dic/2026) para reflejar una
+  /// corrección de nombre que el invitado hizo desde la web (por typo)
+  /// *después* de que esa confirmación ya se había sincronizado una vez
+  /// (si todavía no se sincronizó, el nombre nuevo ya llega bien con el
+  /// resto de los datos, no hace falta esto).
+  Future<int?> jugadorIdPorUuid(String uuid) async {
+    final db = await _db;
+    final filas = await db.query(
+      'Asistencias_Cobros',
+      columns: ['jugador_id'],
+      where: 'uuid = ?',
+      whereArgs: [uuid],
+    );
+    if (filas.isEmpty) return null;
+    return filas.first['jugador_id'] as int?;
+  }
+
   Future<bool> existePorUuid(String uuid) async {
     final db = await _db;
     final filas = await db.query(

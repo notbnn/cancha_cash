@@ -179,10 +179,24 @@ class AsistenciasNotifier extends StateNotifier<List<Map<String, dynamic>>> {
 
     for (final confirmacion in confirmaciones) {
       final uuid = confirmacion['id'] as String;
-      if (await _repo.existePorUuid(uuid)) continue;
+      final nombreBackend = confirmacion['nombreInvitado'] as String;
+
+      if (await _repo.existePorUuid(uuid)) {
+        // Ya estaba sincronizado de antes — si el invitado corrigió su
+        // nombre desde la web (dic/2026, por un typo), lo reflejamos acá
+        // también en vez de quedarnos para siempre con el nombre viejo.
+        final jugadorId = await _repo.jugadorIdPorUuid(uuid);
+        if (jugadorId != null) {
+          final jugadorActual = await _jugadorRepo.obtenerPorId(jugadorId);
+          if (jugadorActual != null && jugadorActual.nombre != nombreBackend) {
+            await _jugadorRepo.actualizarNombre(jugadorId, nombreBackend);
+          }
+        }
+        continue;
+      }
 
       final jugadorId = await _jugadorRepo.obtenerOCrear(
-        nombre: confirmacion['nombreInvitado'] as String,
+        nombre: nombreBackend,
         celular: confirmacion['telefono'] as String?,
       );
 
