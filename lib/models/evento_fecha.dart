@@ -18,6 +18,9 @@ class EventoFecha {
   final String? ubicacionUrl;
   final String? linkPublico;
   final String? adminToken;
+  // Si está activo, la web le pide carnet (+ extensión opcional) al
+  // confirmar — para armar la lista que pide el club al alquilar la cancha.
+  final bool pedirCarnet;
   final DateTime creadoEn;
 
   EventoFecha({
@@ -37,6 +40,7 @@ class EventoFecha {
     this.ubicacionUrl,
     this.linkPublico,
     this.adminToken,
+    this.pedirCarnet = false,
     DateTime? creadoEn,
   }) : creadoEn = creadoEn ?? DateTime.now();
 
@@ -57,6 +61,7 @@ class EventoFecha {
     'ubicacion_url': ubicacionUrl,
     'link_publico': linkPublico,
     'admin_token': adminToken,
+    'pedir_carnet': pedirCarnet ? 1 : 0,
     'creado_en': creadoEn.toIso8601String(),
   };
 
@@ -80,6 +85,7 @@ class EventoFecha {
       ubicacionUrl: map['ubicacion_url'] as String?,
       linkPublico: map['link_publico'] as String?,
       adminToken: map['admin_token'] as String?,
+      pedirCarnet: (map['pedir_carnet'] as int?) == 1,
       creadoEn: DateTime.parse(map['creado_en'] as String),
     );
   }

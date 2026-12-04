@@ -118,10 +118,35 @@ class AsistenciasNotifier extends StateNotifier<List<Map<String, dynamic>>> {
   }
 
   Future<void> eliminar(int asistenciaId) async {
+    await _eliminarConfirmacionEnBackend(asistenciaId);
     await _repo.eliminar(asistenciaId);
     await cargar();
     await _ref.read(morososProvider.notifier).cargar();
     await _ref.read(eventosPendientesProvider.notifier).cargar();
+  }
+
+  /// Si esta asistencia vino de una confirmación de la web (tiene uuid),
+  /// le avisa al backend que la borre, para que el link público deje de
+  /// mostrar a esa persona en la lista. Best-effort, igual que el resto de
+  /// llamadas al backend: si falla (sin internet, etc.), el borrado local
+  /// ya queda guardado, solo no se refleja en la web hasta que haya
+  /// conexión otra vez.
+  Future<void> _eliminarConfirmacionEnBackend(int asistenciaId) async {
+    try {
+      final uuid = await _repo.obtenerUuid(asistenciaId);
+      if (uuid == null) return;
+
+      final evento = await _eventoRepo.obtenerPorId(eventoId);
+      if (evento?.uuid == null || evento?.adminToken == null) return;
+
+      await BackendApi().eliminarConfirmacion(
+        eventoIdBackend: evento!.uuid!,
+        adminToken: evento.adminToken!,
+        confirmacionId: uuid,
+      );
+    } catch (_) {
+      // best-effort: no interrumpe el flujo local si falla.
+    }
   }
 
   Future<void> pagarDeudaTardia({
@@ -170,6 +195,8 @@ class AsistenciasNotifier extends StateNotifier<List<Map<String, dynamic>>> {
         metodoPagoSugerido: MetodoPago.desdeBackend(
           confirmacion['metodoPago'] as String?,
         ),
+        carnet: confirmacion['carnet'] as String?,
+        carnetExtension: confirmacion['carnetExtension'] as String?,
       );
     }
 

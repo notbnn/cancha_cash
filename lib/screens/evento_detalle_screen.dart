@@ -1,8 +1,10 @@
 import 'dart:io';
 
+import 'package:cancha_cash/screens/armar_equipos_screen.dart';
 import 'package:cancha_cash/screens/reporte_evento_screen.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -788,7 +790,9 @@ class _EventoDetalleScreenState extends ConsumerState<EventoDetalleScreen>
         content: Text(
           resumen.excedente > 0
               ? 'Se va a sumar ${resumen.excedente.toStringAsFixed(0)} al fondo de la liga.'
-              : 'No hubo excedente esta vez.',
+              : resumen.deficit > 0
+              ? 'Faltaron ${resumen.deficit.toStringAsFixed(0)} — se van a sacar de la caja chica de la liga (puede quedar en negativo; se repone con la cuota del próximo partido).'
+              : 'Las cuentas cerraron exactas, no hubo excedente ni faltante.',
         ),
         actions: [
           TextButton(
@@ -810,6 +814,7 @@ class _EventoDetalleScreenState extends ConsumerState<EventoDetalleScreen>
             eventoId: eventoId,
             ligaId: evento.ligaId,
             excedente: resumen.excedente,
+            deficit: resumen.deficit,
           );
       ref.invalidate(eventoFechaProvider(eventoId));
       await ref.read(ligasProvider.notifier).cargar();
@@ -1018,6 +1023,42 @@ class _EventoDetalleScreenState extends ConsumerState<EventoDetalleScreen>
     );
   }
 
+  /// Arma la lista "Nombre - Carnet" de todos los anotados (pagados y no
+  /// pagados) y la copia al portapapeles, para que el organizador se la
+  /// pueda pasar directo al club cuando el partido pide carnet. A quien
+  /// no cargó carnet (agregado a mano en la app, p. ej.) se lo marca como
+  /// "(sin carnet)" en vez de omitirlo de la lista.
+  Future<void> _copiarListaConCarnet(
+    BuildContext context,
+    List<Map<String, dynamic>> asistencias,
+  ) async {
+    if (asistencias.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Todavía no hay nadie anotado.')),
+      );
+      return;
+    }
+
+    final lineas = asistencias.map((fila) {
+      final nombre = fila['nombre_jugador'] as String;
+      final carnet = fila['carnet'] as String?;
+      final extension = fila['carnet_extension'] as String?;
+      if (carnet == null || carnet.trim().isEmpty) {
+        return '$nombre - (sin carnet)';
+      }
+      final carnetCompleto = (extension != null && extension.trim().isNotEmpty)
+          ? '$carnet $extension'
+          : carnet;
+      return '$nombre - $carnetCompleto';
+    }).join('\n');
+
+    await Clipboard.setData(ClipboardData(text: lineas));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Lista con carnet copiada al portapapeles.')),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final asistencias = ref.watch(asistenciasProvider(eventoId));
@@ -1066,8 +1107,20 @@ class _EventoDetalleScreenState extends ConsumerState<EventoDetalleScreen>
                     ),
                   );
                   break;
+                case 'armar_equipos':
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: ((context) =>
+                          ArmarEquiposScreen(eventoId: eventoId)),
+                    ),
+                  );
+                  break;
                 case 'cerrar_link':
                   _cerrarLinkPublico(context, ref);
+                  break;
+                case 'copiar_carnets':
+                  _copiarListaConCarnet(context, asistencias);
                   break;
               }
             },
@@ -1100,6 +1153,21 @@ class _EventoDetalleScreenState extends ConsumerState<EventoDetalleScreen>
                   title: Text('Ver reporte'),
                 ),
               ),
+              const PopupMenuItem(
+                value: 'armar_equipos',
+                child: ListTile(
+                  leading: Icon(Icons.groups),
+                  title: Text('Armar equipos'),
+                ),
+              ),
+              if (eventoAsync.value?.pedirCarnet == true)
+                const PopupMenuItem(
+                  value: 'copiar_carnets',
+                  child: ListTile(
+                    leading: Icon(Icons.badge),
+                    title: Text('Copiar lista con carnet'),
+                  ),
+                ),
               if (!cerrado)
                 const PopupMenuItem(
                   value: 'cerrar',

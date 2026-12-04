@@ -11,6 +11,8 @@ class AsistenciaCobroRepository {
     String? uuid,
     double montoPagado = 0,
     String? metodoPagoSugerido,
+    String? carnet,
+    String? carnetExtension,
   }) async {
     final db = await _db;
     return db.insert('Asistencias_Cobros', {
@@ -21,6 +23,8 @@ class AsistenciaCobroRepository {
       'metodo_pago': null,
       'metodo_pago_sugerido': metodoPagoSugerido,
       'estado': EstadoAsistencia.debe,
+      'carnet': carnet,
+      'carnet_extension': carnetExtension,
       'creado_en': DateTime.now().toIso8601String(),
     });
   }
@@ -192,11 +196,15 @@ class AsistenciaCobroRepository {
     );
   }
 
+  /// Solo mira filas activas (no cuenta una que el admin ya eliminó) — si
+  /// no, un jugador borrado de un partido nunca podría volver a anotarse
+  /// ahí, ni a mano desde la app ni sincronizando una confirmación nueva
+  /// de la web.
   Future<bool> existeParaEventoYJugador(int eventoId, int jugadorId) async {
     final db = await _db;
     final filas = await db.query(
       'Asistencias_Cobros',
-      where: 'evento_id = ? AND jugador_id = ?',
+      where: 'evento_id = ? AND jugador_id = ? AND eliminado_manualmente = 0',
       whereArgs: [eventoId, jugadorId],
     );
     return filas.isNotEmpty;

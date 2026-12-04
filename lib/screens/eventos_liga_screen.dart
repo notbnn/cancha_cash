@@ -29,6 +29,7 @@ class EventosLigaScreen extends ConsumerWidget {
     final cuotaControlador = TextEditingController();
     bool usarCajaChica = false;
     final cajaChicaControlador = TextEditingController();
+    bool pedirCarnet = false;
 
     final confirmado = await showDialog<bool>(
       context: context,
@@ -125,7 +126,27 @@ class EventosLigaScreen extends ConsumerWidget {
                             '¿Cuánto usar? (máx. ${liga.saldoCajaChica.toStringAsFixed(0)})',
                       ),
                     ),
-                ],
+                ] else if (liga.saldoCajaChica < 0)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8, bottom: 4),
+                    child: Text(
+                      'La caja chica quedó debiendo ${(-liga.saldoCajaChica).toStringAsFixed(0)} de un partido anterior — se van a sumar a lo que hay que recaudar esta vez, para reponerla.',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                        fontSize: 13,
+                      ),
+                    ),
+                  ),
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  value: pedirCarnet,
+                  title: const Text('Pedir carnet al confirmar (opcional)'),
+                  subtitle: const Text(
+                    'El club lo pide para este partido — se va a exigir el carnet (la extensión queda opcional) en el link de inscripción.',
+                  ),
+                  onChanged: (valor) =>
+                      setState(() => pedirCarnet = valor ?? false),
+                ),
               ],
             ),
           ),
@@ -149,6 +170,10 @@ class EventosLigaScreen extends ConsumerWidget {
       if (usarCajaChica) {
         final ingresado = double.tryParse(cajaChicaControlador.text) ?? 0;
         descuento = ingresado.clamp(0, liga.saldoCajaChica);
+      } else if (liga.saldoCajaChica < 0) {
+        // Negativo: se suma directo al costo a recaudar de este partido
+        // (ver comentario en EventoFechaRepository.crear).
+        descuento = liga.saldoCajaChica;
       }
 
       final titulo = tituloControlador.text.trim();
@@ -175,6 +200,7 @@ class EventosLigaScreen extends ConsumerWidget {
             costoReserva: costo,
             cuotaPorPersona: cuotaPorPersona,
             descuentoCajaChicaAplicado: descuento,
+            pedirCarnet: pedirCarnet,
           );
 
       await ref.read(ligasProvider.notifier).cargar();

@@ -30,6 +30,7 @@ class EventosNotifier extends StateNotifier<List<EventoFecha>> {
     required double costoReserva,
     double? cuotaPorPersona,
     double descuentoCajaChicaAplicado = 0,
+    bool pedirCarnet = false,
   }) async {
     final id = await _repo.crear(
       ligaId: ligaId,
@@ -39,6 +40,7 @@ class EventosNotifier extends StateNotifier<List<EventoFecha>> {
       costoReserva: costoReserva,
       cuotaPorPersona: cuotaPorPersona,
       descuentoCajaChicaAplicado: descuentoCajaChicaAplicado,
+      pedirCarnet: pedirCarnet,
     );
 
     try {
@@ -46,6 +48,7 @@ class EventosNotifier extends StateNotifier<List<EventoFecha>> {
         fecha: fechaExacta,
         horaFin: horaFin,
         titulo: titulo,
+        pedirCarnet: pedirCarnet,
       );
       final linkPublico = BackendApi.urlPublica(respuesta['slug'] as String);
 

@@ -26,7 +26,7 @@ class DBHelper {
 
     return openDatabase(
       path,
-      version: 10,
+      version: 12,
       onConfigure: _onConfigure,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
@@ -66,6 +66,7 @@ class DBHelper {
         admin_token TEXT,
         titulo TEXT,
         ubicacion_url TEXT,
+        pedir_carnet INTEGER NOT NULL DEFAULT 0,
         creado_en TEXT NOT NULL,
         FOREIGN KEY (liga_id) REFERENCES Ligas_Categorias (id) ON DELETE CASCADE
       )
@@ -91,6 +92,8 @@ class DBHelper {
         metodo_pago_sugerido TEXT,
         estado TEXT NOT NULL DEFAULT 'Debe',
         eliminado_manualmente INTEGER NOT NULL DEFAULT 0,
+        carnet TEXT,
+        carnet_extension TEXT,
         creado_en TEXT NOT NULL,
         FOREIGN KEY (evento_id) REFERENCES Eventos_Fechas (id) ON DELETE CASCADE,
         FOREIGN KEY (jugador_id) REFERENCES Jugadores (id) ON DELETE RESTRICT
@@ -120,6 +123,26 @@ class DBHelper {
     );
     await db.execute(
       'CREATE INDEX idx_movimientos_liga ON Movimientos_Caja_Chica (liga_id)',
+    );
+
+    // Calificación en estrellas (1 a 5) de un jugador, puntual por deporte
+    // — el mismo tipo puede ser crack en wally y de palo en fútbol. Una
+    // sola fila por (jugador, deporte): calificar de nuevo pisa la
+    // anterior (ver CalificacionJugadorRepository.calificar, que usa
+    // ConflictAlgorithm.replace apoyado en este UNIQUE).
+    await db.execute('''
+      CREATE TABLE Calificaciones_Jugador_Deporte (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        jugador_id INTEGER NOT NULL,
+        deporte TEXT NOT NULL,
+        estrellas INTEGER NOT NULL,
+        creado_en TEXT NOT NULL,
+        FOREIGN KEY (jugador_id) REFERENCES Jugadores (id) ON DELETE CASCADE,
+        UNIQUE (jugador_id, deporte)
+      )
+    ''');
+    await db.execute(
+      'CREATE INDEX idx_calificaciones_jugador ON Calificaciones_Jugador_Deporte (jugador_id)',
     );
   }
 
@@ -172,6 +195,34 @@ class DBHelper {
     if (oldVersion < 10) {
       await db.execute(
         'ALTER TABLE Eventos_Fechas ADD COLUMN ubicacion_url TEXT',
+      );
+    }
+    if (oldVersion < 11) {
+      await db.execute('''
+        CREATE TABLE Calificaciones_Jugador_Deporte (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          jugador_id INTEGER NOT NULL,
+          deporte TEXT NOT NULL,
+          estrellas INTEGER NOT NULL,
+          creado_en TEXT NOT NULL,
+          FOREIGN KEY (jugador_id) REFERENCES Jugadores (id) ON DELETE CASCADE,
+          UNIQUE (jugador_id, deporte)
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX idx_calificaciones_jugador ON Calificaciones_Jugador_Deporte (jugador_id)',
+      );
+    }
+    if (oldVersion < 12) {
+      // Carnet opcional (por partido) para armar la lista que el club pide
+      // cuando se alquila una cancha con ese requisito — ver
+      // EventoFecha.pedirCarnet y AsistenciaCobro.carnet/carnetExtension.
+      await db.execute(
+        'ALTER TABLE Eventos_Fechas ADD COLUMN pedir_carnet INTEGER NOT NULL DEFAULT 0',
+      );
+      await db.execute('ALTER TABLE Asistencias_Cobros ADD COLUMN carnet TEXT');
+      await db.execute(
+        'ALTER TABLE Asistencias_Cobros ADD COLUMN carnet_extension TEXT',
       );
     }
   }

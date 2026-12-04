@@ -22,6 +22,7 @@ class BackendApi {
     String? nombreCancha,
     String? horaFin,
     String? titulo,
+    bool pedirCarnet = false,
   }) async {
     final respuesta = await http.post(
       Uri.parse("$_baseUrl/api/eventos"),
@@ -34,6 +35,7 @@ class BackendApi {
         if (horaFin != null) "horaFin": horaFin,
         // ignore: use_null_aware_elements
         if (titulo != null) "titulo": titulo,
+        "pedirCarnet": pedirCarnet,
       }),
     );
 
@@ -188,6 +190,28 @@ class BackendApi {
     if (respuesta.statusCode != 200) {
       throw Exception(
         "No se pudo cerrar el evento en el backend: ${respuesta.body}",
+      );
+    }
+  }
+
+  /// Borra una confirmacion puntual en el backend — se usa cuando el
+  /// organizador elimina a ese jugador en la app, para que la pagina
+  /// publica deje de mostrarlo en la lista de confirmados.
+  Future<void> eliminarConfirmacion({
+    required String eventoIdBackend,
+    required String adminToken,
+    required String confirmacionId,
+  }) async {
+    final respuesta = await http.delete(
+      Uri.parse(
+        "$_baseUrl/api/eventos/$eventoIdBackend/confirmaciones/$confirmacionId",
+      ),
+      headers: {"x-admin-token": adminToken},
+    );
+
+    if (respuesta.statusCode != 204) {
+      throw Exception(
+        "No se pudo eliminar la confirmacion en el backend: ${respuesta.body}",
       );
     }
   }

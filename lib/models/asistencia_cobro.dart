@@ -10,6 +10,10 @@ class AsistenciaCobro {
   final double montoPagado;
   final String? metodoPago; // QR | Efectivo | Caja Chica — null si aún debe
   final String estado; // Debe | Pagado
+  // Carnet (+ extensión opcional) que el jugador mandó al confirmar, solo
+  // si el partido lo pedía — null si no se pidió o si se agregó a mano.
+  final String? carnet;
+  final String? carnetExtension;
   final DateTime creadoEn;
 
   AsistenciaCobro({
@@ -20,6 +24,8 @@ class AsistenciaCobro {
     this.montoPagado = 0,
     this.metodoPago,
     this.estado = EstadoAsistencia.debe,
+    this.carnet,
+    this.carnetExtension,
     DateTime? creadoEn,
   }) : creadoEn = creadoEn ?? DateTime.now();
 
@@ -33,6 +39,8 @@ class AsistenciaCobro {
     'monto_pagado': montoPagado,
     'metodo_pago': metodoPago,
     'estado': estado,
+    'carnet': carnet,
+    'carnet_extension': carnetExtension,
     'creado_en': creadoEn.toIso8601String(),
   };
 
@@ -45,6 +53,8 @@ class AsistenciaCobro {
       montoPagado: (map['monto_pagado'] as num).toDouble(),
       metodoPago: map['metodo_pago'] as String?,
       estado: map['estado'] as String,
+      carnet: map['carnet'] as String?,
+      carnetExtension: map['carnet_extension'] as String?,
       creadoEn: DateTime.parse(map['creado_en'] as String),
     );
   }

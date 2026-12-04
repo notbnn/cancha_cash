@@ -17,6 +17,7 @@ class EventoFechaRepository {
     double descuentoCajaChicaAplicado = 0,
     String? qrImagenPath,
     String? ubicacionUrl,
+    bool pedirCarnet = false,
   }) async {
     final db = await _db;
     final metaRecaudacion = costoReserva - descuentoCajaChicaAplicado;
@@ -36,11 +37,19 @@ class EventoFechaRepository {
         'estado': EstadoEventoFecha.pendiente,
         'qr_imagen_path': qrImagenPath,
         'ubicacion_url': ubicacionUrl,
+        'pedir_carnet': pedirCarnet ? 1 : 0,
         'link_publico': null,
         'creado_en': DateTime.now().toIso8601String(),
       });
 
-      if (descuentoCajaChicaAplicado > 0) {
+      // descuentoCajaChicaAplicado > 0: el organizador elige gastar un
+      // excedente que había quedado guardado, para que el partido nuevo
+      // cueste menos por cabeza.
+      // descuentoCajaChicaAplicado < 0: la caja chica venía en negativo
+      // (quedó debiendo por un faltante de un partido anterior) — esa
+      // deuda se suma directo al costo de este partido, para recuperarla
+      // con la cuota de esta semana.
+      if (descuentoCajaChicaAplicado != 0) {
         await txn.rawUpdate(
           'UPDATE Ligas_Categorias SET saldo_caja_chica = saldo_caja_chica - ? WHERE id = ?',
           [descuentoCajaChicaAplicado, ligaId],
@@ -53,7 +62,9 @@ class EventoFechaRepository {
           'liga_id': ligaId,
           'evento_id': id,
           'monto': -descuentoCajaChicaAplicado,
-          'descripcion': 'Usado para cubrir "$descripcionPartido"',
+          'descripcion': descuentoCajaChicaAplicado > 0
+              ? 'Usado para cubrir "$descripcionPartido"'
+              : 'Repuesta con la cuota de "$descripcionPartido" (faltante de un partido anterior)',
           'creado_en': DateTime.now().toIso8601String(),
         });
       }
@@ -84,27 +95,36 @@ class EventoFechaRepository {
     return EventoFecha.fromMap(filas.first);
   }
 
+  /// Al cerrar un partido: si sobró plata (excedente > 0), se suma al
+  /// fondo de la liga. Si faltó (deficit > 0), la caja chica la repone de
+  /// inmediato sí o sí, aunque quede en negativo — esa deuda no se pierde:
+  /// se suma sola al costo del próximo partido que se cree para esta
+  /// misma liga (ver EventoFechaRepository.crear), así el grupo la termina
+  /// pagando la semana siguiente.
   Future<void> finalizarConExcedente({
     required int eventoId,
     required int ligaId,
     required double excedente,
+    double deficit = 0,
   }) async {
     final db = await _db;
+    final montoAplicado = excedente - deficit;
+
     await db.transaction((txn) async {
       await txn.update(
         'Eventos_Fechas',
         {
           'estado': EstadoEventoFecha.finalizado,
-          'excedente_generado': excedente,
+          'excedente_generado': montoAplicado,
         },
         where: 'id = ?',
         whereArgs: [eventoId],
       );
 
-      if (excedente != 0) {
+      if (montoAplicado != 0) {
         await txn.rawUpdate(
           'UPDATE Ligas_Categorias SET saldo_caja_chica = saldo_caja_chica + ? WHERE id = ?',
-          [excedente, ligaId],
+          [montoAplicado, ligaId],
         );
 
         final filasEvento = await txn.query(
@@ -116,13 +136,17 @@ class EventoFechaRepository {
         final titulo = filasEvento.isNotEmpty
             ? filasEvento.first['titulo'] as String?
             : null;
+        final nombrePartido = titulo?.isNotEmpty == true
+            ? titulo
+            : "partido cerrado";
+
         await txn.insert('Movimientos_Caja_Chica', {
           'liga_id': ligaId,
           'evento_id': eventoId,
-          'monto': excedente,
-          'descripcion': excedente > 0
-              ? 'Excedente de "${titulo?.isNotEmpty == true ? titulo : "partido cerrado"}"'
-              : 'Ajuste al cerrar "${titulo?.isNotEmpty == true ? titulo : "partido cerrado"}"',
+          'monto': montoAplicado,
+          'descripcion': montoAplicado > 0
+              ? 'Excedente de "$nombrePartido"'
+              : 'Faltante de "$nombrePartido" cubierto con caja chica',
           'creado_en': DateTime.now().toIso8601String(),
         });
       }
